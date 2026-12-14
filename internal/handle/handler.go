@@ -5,10 +5,14 @@ import (
 	"log"
 	"time"
 
+	"github.com/youngoldiamond/wherekino/internal/base"
+
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/youngoldiamond/wherekino/internal/schedule"
 	"github.com/youngoldiamond/wherekino/internal/schedule/afisha"
 )
+
+var users map[int64]base.User
 
 var favMovies []string = []string{
 	"Горец",
@@ -49,6 +53,26 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 	msg := tgbotapi.NewMessage(message.Chat.ID, "")
 
 	var cinema Sessioner
+
+	if users == nil {
+		users = make(map[int64]base.User)
+	}
+
+	user, exists := users[message.Chat.ID]
+
+	if !exists {
+		user = base.User{
+			Username: message.From.UserName,
+			FavoriteMovies: []string{
+				"Горец",
+				"Плетёный муж",
+				"Битва моторов",
+				"Лето в Бадене",
+			},
+		}
+	}
+
+	defer func() { users[message.Chat.ID] = user }()
 
 	if message.IsCommand() {
 		switch message.Command() {
@@ -91,9 +115,13 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			return msg
 		case "favorites":
 			msg.Text = "Ваши любимые фильмы:\n"
-			for _, movie := range favMovies {
+			for _, movie := range user.FavoriteMovies {
 				msg.Text += movie + "\n"
 			}
+			return msg
+		case "add":
+			msg.Text = "Напиши название фильма, который хочешь добавить"
+			user.State = base.WaitingForNewFavoriteMovie
 			return msg
 		default:
 			cinema = afisha.New(message.Command())
@@ -112,6 +140,14 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			msg.Text += seance.StartTime.Format("15:04") + " " + seance.Title + "\n"
 		}
 
+		return msg
+	}
+
+	if user.State == base.WaitingForNewFavoriteMovie {
+		user.FavoriteMovies = append(user.FavoriteMovies, message.Text)
+		user.State = base.StateNull
+
+		msg.Text = "Спасибо, уже добавил фильм в список, можешь проверить /favorites или поискать сеансы /search"
 		return msg
 	}
 
