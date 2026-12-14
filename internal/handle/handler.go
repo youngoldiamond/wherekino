@@ -1,0 +1,135 @@
+package handle
+
+import (
+	"errors"
+	"log"
+	"time"
+
+	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"github.com/youngoldiamond/wherekino/internal/schedule"
+	"github.com/youngoldiamond/wherekino/internal/schedule/afisha"
+)
+
+var favMovies []string = []string{
+	"Горец",
+	"Плетёный муж",
+	"Битва моторов",
+	"Лето в Бадене",
+}
+
+type Sessioner interface {
+	Sessions(date time.Time) ([]schedule.Seance, error)
+	Name() string
+}
+
+func Search(movie string, cinemas []afisha.Afisha) ([]string, error) {
+	result := make([]string, 0, 8)
+
+	for _, cinema := range cinemas {
+		sessions, err := cinema.SessionsFiltredByMovies(time.Now().Add(time.Hour*10), favMovies)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, session := range sessions {
+			result = append(result, session.StartTime.Format("15:04")+" "+session.Title+" "+cinema.Name())
+		}
+	}
+
+	if len(result) == 0 {
+		return nil, errors.New("Not found")
+	}
+
+	return result, nil
+}
+
+func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
+	log.Printf("Handling \"%s\" message", message.Text)
+
+	msg := tgbotapi.NewMessage(message.Chat.ID, "")
+
+	var cinema Sessioner
+
+	if message.IsCommand() {
+		switch message.Command() {
+		case "start":
+			msg.Text = "Хаай! Пока я могу только посмотреть рвсаписание Дома Кино /domkino, Авроры /avrora и Родины /rodina на сегодня"
+			return msg
+		case "list":
+			cinemas, err := afisha.CinemaList()
+			if err != nil {
+				msg.Text = "Произошла чудовищная ошибка, попробуйте позже"
+				log.Println(err.Error())
+				return msg
+			}
+
+			var keyboard [][]tgbotapi.InlineKeyboardButton
+			for _, cin := range cinemas {
+				keyboard = append(keyboard, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(cin.Name(), cin.ID())))
+			}
+			msg.ReplyMarkup = tgbotapi.InlineKeyboardMarkup{InlineKeyboard: keyboard}
+			msg.Text = "Вот список кинотеатров"
+			return msg
+		case "avrora":
+			cinema = &schedule.Avrora{}
+		case "domkino":
+			cinema = &afisha.DomKino
+		case "rodina":
+			cinema = &afisha.Rodina
+		case "search":
+			searchResults, err := Search(favMovies[0], []afisha.Afisha{afisha.DomKino, afisha.Rodina})
+			if err != nil {
+				msg.Text = "Ничего не нашёл, а может словил ошибку"
+				log.Println(err.Error())
+				return msg
+			}
+
+			for _, seance := range searchResults {
+				msg.Text += seance + "\n"
+			}
+
+			return msg
+		default:
+			cinema = afisha.New(message.Command())
+		}
+
+		sched, err := cinema.Sessions(time.Now())
+		if err != nil {
+			msg.Text = "Произошла чудовищная ошибка, попробуйте позже"
+			log.Println(err.Error())
+			return msg
+		}
+
+		msg.Text += cinema.Name() + "\n\n"
+
+		for _, seance := range sched {
+			msg.Text += seance.StartTime.Format("15:04") + " " + seance.Title + "\n"
+		}
+
+		return msg
+	}
+
+	msg.Text = "Че?"
+	return msg
+}
+
+func CallbackQuery(callbackQuery *tgbotapi.CallbackQuery) tgbotapi.MessageConfig {
+	msg := tgbotapi.NewMessage(callbackQuery.Message.Chat.ID, "")
+
+	cinema := afisha.New(callbackQuery.Data)
+
+	sched, err := cinema.Sessions(time.Now().Add(3 * time.Hour))
+	if err != nil {
+		msg.Text = "Произошла чудовищная ошибка, попробуйте позже"
+		log.Println(err.Error())
+		return msg
+	}
+
+	msg.Text += cinema.Name() + "\n\n"
+
+	for _, seance := range sched {
+		msg.Text += seance.StartTime.Format("15:04") + " " + seance.Title + "\n"
+	}
+
+	return msg
+}
