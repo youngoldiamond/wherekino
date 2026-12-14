@@ -26,11 +26,11 @@ type Sessioner interface {
 	Name() string
 }
 
-func Search(cinemas []afisha.Afisha) ([]string, error) {
+func Search(cinemas []afisha.Afisha, movies []string) ([]string, error) {
 	result := make([]string, 0, 8)
 
 	for _, cinema := range cinemas {
-		sessions, err := cinema.SessionsFiltredByMovies(time.Now().Add(time.Hour*10), favMovies)
+		sessions, err := cinema.SessionsFiltredByMovies(time.Now().Add(time.Hour*10), movies)
 		if err != nil {
 			return nil, err
 		}
@@ -101,7 +101,7 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 		case "rodina":
 			cinema = &afisha.Rodina
 		case "search":
-			searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina})
+			searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina}, user.FavoriteMovies)
 			if err != nil {
 				msg.Text = "Ничего не нашёл, а может словил ошибку"
 				log.Println(err.Error())
