@@ -22,7 +22,7 @@ type Sessioner interface {
 	Name() string
 }
 
-func Search(movie string, cinemas []afisha.Afisha) ([]string, error) {
+func Search(cinemas []afisha.Afisha) ([]string, error) {
 	result := make([]string, 0, 8)
 
 	for _, cinema := range cinemas {
@@ -53,7 +53,7 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 	if message.IsCommand() {
 		switch message.Command() {
 		case "start":
-			msg.Text = "Хаай! Пока я могу только посмотреть рвсаписание Дома Кино /domkino, Авроры /avrora и Родины /rodina на сегодня"
+			msg.Text = "Хаай! Пока я могу:\n Посмотреть расаписание Дома Кино /domkino, Авроры /avrora и Родины /rodina на сегодня\nА ещё выдать список кинотеатров СПб /list\nВыдать список ваших любимых фильмов /favorites\nДобавить любимый фильм /add\n Поиск сеансов любимых фильмов в любимых кинотеатрах (Родина, Дом Кино, Аврора) /search"
 			return msg
 		case "list":
 			cinemas, err := afisha.CinemaList()
@@ -77,7 +77,7 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 		case "rodina":
 			cinema = &afisha.Rodina
 		case "search":
-			searchResults, err := Search(favMovies[0], []afisha.Afisha{afisha.DomKino, afisha.Rodina})
+			searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina})
 			if err != nil {
 				msg.Text = "Ничего не нашёл, а может словил ошибку"
 				log.Println(err.Error())
@@ -88,6 +88,12 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 				msg.Text += seance + "\n"
 			}
 
+			return msg
+		case "favorites":
+			msg.Text = "Ваши любимые фильмы:\n"
+			for _, movie := range favMovies {
+				msg.Text += movie + "\n"
+			}
 			return msg
 		default:
 			cinema = afisha.New(message.Command())
