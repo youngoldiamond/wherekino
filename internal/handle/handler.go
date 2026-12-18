@@ -3,6 +3,7 @@ package handle
 import (
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
@@ -15,13 +16,6 @@ import (
 var knownUsers map[int64]*users.User
 
 var repository *storage.Storage
-
-var favMovies []string = []string{
-	"Горец",
-	"Плетёный муж",
-	"Битва моторов",
-	"Лето в Бадене",
-}
 
 type Sessioner interface {
 	Sessions(date time.Time) ([]schedule.Seance, error)
@@ -38,7 +32,7 @@ func Search(cinemas []afisha.Afisha, movies []string) ([]string, error) {
 		}
 
 		for _, session := range sessions {
-			result = append(result, session.StartTime.Format("15:04")+" "+session.Title+" "+cinema.Name())
+			result = append(result, session.StartTime.Format("15:04")+" | "+session.Title+"\t | "+cinema.Name())
 		}
 	}
 
@@ -124,7 +118,7 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			cinema = &afisha.DomKino
 		case "rodina":
 			cinema = &afisha.Rodina
-		case "search":
+		case "search_favorite":
 			favMovies, err := repository.FavoriteMovies(message.Chat.ID)
 			if err != nil {
 				log.Println(err.Error())
@@ -160,6 +154,10 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			msg.Text = "Напиши название фильма, который хочешь добавить"
 			user.State = users.WaitingForNewFavoriteMovie
 			return msg
+		case "search":
+			msg.Text = "Напиши один или несколько фильмов, разделяя их ';' и я поищу их сеансы"
+			user.State = users.WaitingForMoviesToSearch
+			return msg
 		default:
 			cinema = afisha.New(message.Command())
 		}
@@ -171,28 +169,49 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			return msg
 		}
 
-		msg.Text += cinema.Name() + "\n\n"
+		msg.Text += cinema.Name() + "- - - - - - - - - - - - - - - - - - -\n"
 
 		for _, seance := range sched {
-			msg.Text += seance.StartTime.Format("15:04") + " " + seance.Title + "\n"
+			msg.Text += seance.StartTime.Format("15:04") + " | " + seance.Title + "\n"
 		}
 
 		return msg
 	}
 
-	if user.State == users.WaitingForNewFavoriteMovie {
+	switch user.State {
+	case users.WaitingForNewFavoriteMovie:
+		user.State = users.StateNull
+
 		if err := repository.AddFavoriteMovies(message.Chat.ID, message.Text); err != nil {
 			log.Println(err.Error())
 			return msg
 		}
 
-		user.State = users.StateNull
-
 		msg.Text = "Спасибо, уже добавил фильм в список, можешь проверить /favorites или поискать сеансы /search"
 		return msg
+	case users.WaitingForMoviesToSearch:
+		user.State = users.StateNull
+
+		movies := strings.Split(message.Text, ";")
+		for i := range movies {
+			movies[i] = strings.TrimSpace(movies[i])
+		}
+
+		searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina}, movies)
+		if err != nil {
+			msg.Text = "Ничего не нашёл, а может словил ошибку"
+			log.Println(err.Error())
+			return msg
+		}
+
+		for _, seance := range searchResults {
+			msg.Text += seance + "\n"
+		}
+		return msg
+	default:
+		msg.Text = "Че?"
 	}
 
-	msg.Text = "Че?"
 	return msg
 }
 

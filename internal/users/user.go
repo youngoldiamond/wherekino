@@ -5,6 +5,7 @@ type UserState int
 const (
 	StateNull = iota
 	WaitingForNewFavoriteMovie
+	WaitingForMoviesToSearch
 )
 
 type User struct {
