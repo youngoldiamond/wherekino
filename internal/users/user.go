@@ -1,4 +1,4 @@
-package base
+package users
 
 type UserState int
 
@@ -8,7 +8,5 @@ const (
 )
 
 type User struct {
-	Username       string
-	State          UserState
-	FavoriteMovies []string
+	State UserState
 }

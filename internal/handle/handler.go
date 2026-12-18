@@ -5,14 +5,16 @@ import (
 	"log"
 	"time"
 
-	"github.com/youngoldiamond/wherekino/internal/base"
-
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/youngoldiamond/wherekino/internal/schedule"
 	"github.com/youngoldiamond/wherekino/internal/schedule/afisha"
+	"github.com/youngoldiamond/wherekino/internal/storage"
+	"github.com/youngoldiamond/wherekino/internal/users"
 )
 
-var users map[int64]base.User
+var knownUsers map[int64]*users.User
+
+var repository *storage.Storage
 
 var favMovies []string = []string{
 	"Горец",
@@ -54,25 +56,47 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 
 	var cinema Sessioner
 
-	if users == nil {
-		users = make(map[int64]base.User)
+	if repository == nil {
+		var err error
+		repository = new(storage.Storage)
+		*repository, err = storage.New()
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 
-	user, exists := users[message.Chat.ID]
+	if knownUsers == nil {
+		knownUsers = make(map[int64]*users.User)
+	}
 
-	if !exists {
-		user = base.User{
-			Username: message.From.UserName,
-			FavoriteMovies: []string{
+	user, exist := knownUsers[message.Chat.ID]
+
+	if !exist {
+		log.Println("new user")
+		user = new(users.User)
+
+		favMovies, err := repository.FavoriteMovies(message.Chat.ID)
+		if err != nil {
+			log.Println(err.Error())
+			return msg
+		}
+
+		if len(favMovies) == 0 {
+			err := repository.AddFavoriteMovies(message.Chat.ID,
 				"Горец",
 				"Плетёный муж",
 				"Битва моторов",
 				"Лето в Бадене",
-			},
+			)
+
+			if err != nil {
+				log.Println(err.Error())
+				return msg
+			}
 		}
 	}
 
-	defer func() { users[message.Chat.ID] = user }()
+	defer func() { knownUsers[message.Chat.ID] = user }()
 
 	if message.IsCommand() {
 		switch message.Command() {
@@ -101,7 +125,13 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 		case "rodina":
 			cinema = &afisha.Rodina
 		case "search":
-			searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina}, user.FavoriteMovies)
+			favMovies, err := repository.FavoriteMovies(message.Chat.ID)
+			if err != nil {
+				log.Println(err.Error())
+				return msg
+			}
+
+			searchResults, err := Search([]afisha.Afisha{afisha.DomKino, afisha.Rodina}, favMovies)
 			if err != nil {
 				msg.Text = "Ничего не нашёл, а может словил ошибку"
 				log.Println(err.Error())
@@ -115,13 +145,20 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 			return msg
 		case "favorites":
 			msg.Text = "Ваши любимые фильмы:\n"
-			for _, movie := range user.FavoriteMovies {
+
+			favMovies, err := repository.FavoriteMovies(message.Chat.ID)
+			if err != nil {
+				log.Println(err.Error())
+				return msg
+			}
+
+			for _, movie := range favMovies {
 				msg.Text += movie + "\n"
 			}
 			return msg
 		case "add":
 			msg.Text = "Напиши название фильма, который хочешь добавить"
-			user.State = base.WaitingForNewFavoriteMovie
+			user.State = users.WaitingForNewFavoriteMovie
 			return msg
 		default:
 			cinema = afisha.New(message.Command())
@@ -143,9 +180,13 @@ func Message(message *tgbotapi.Message) tgbotapi.MessageConfig {
 		return msg
 	}
 
-	if user.State == base.WaitingForNewFavoriteMovie {
-		user.FavoriteMovies = append(user.FavoriteMovies, message.Text)
-		user.State = base.StateNull
+	if user.State == users.WaitingForNewFavoriteMovie {
+		if err := repository.AddFavoriteMovies(message.Chat.ID, message.Text); err != nil {
+			log.Println(err.Error())
+			return msg
+		}
+
+		user.State = users.StateNull
 
 		msg.Text = "Спасибо, уже добавил фильм в список, можешь проверить /favorites или поискать сеансы /search"
 		return msg

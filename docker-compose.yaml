@@ -1,0 +1,11 @@
+services:
+  postgres:
+    image: postgres
+    environment:
+      POSTGRES_DB: "wherekino"
+      POSTGRES_USER: "wherekino"
+      POSTGRES_PASSWORD: "testpassword"
+    volumes:
+    - ./init-scripts:/docker-entrypoint-initdb.d    
+    ports: 
+    - "8000:5432"    
